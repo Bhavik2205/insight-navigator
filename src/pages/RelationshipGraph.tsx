@@ -11,8 +11,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { graphNodes, graphEdges, entities } from "@/data/mockData";
-import { useState, useRef, useEffect } from "react";
+import { graphNodes as initialNodes, graphEdges, entities } from "@/data/mockData";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { ZoomIn, ZoomOut, Maximize2, TrendingUp, TrendingDown, Minus } from "lucide-react";
 
 // Actual color values for canvas (CSS variables don't work in canvas)
@@ -23,11 +23,101 @@ const nodeColors: Record<string, string> = {
   EVENT: "#f59e0b",    // chart-4 - amber
 };
 
+const hexToRgba = (hex: string, alpha: number) => {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+};
+
 export default function RelationshipGraph() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [selectedEntity, setSelectedEntity] = useState<typeof entities[0] | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [relationshipStrength, setRelationshipStrength] = useState([0.5]);
+  const [nodes, setNodes] = useState(initialNodes.map(n => ({ ...n })));
+  const [draggingNode, setDraggingNode] = useState<string | null>(null);
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+
+  const getNodeAtPosition = useCallback((x: number, y: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width / zoom;
+    const scaleY = canvas.height / rect.height / zoom;
+    const canvasX = (x - rect.left) * scaleX;
+    const canvasY = (y - rect.top) * scaleY;
+    
+    // Check nodes in reverse order (top-most first)
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const node = nodes[i];
+      const distance = Math.sqrt(Math.pow(canvasX - node.x, 2) + Math.pow(canvasY - node.y, 2));
+      if (distance <= 20) {
+        return node;
+      }
+    }
+    return null;
+  }, [nodes, zoom]);
+
+  const handleMouseDown = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    const node = getNodeAtPosition(e.clientX, e.clientY);
+    if (node) {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width / zoom;
+      const scaleY = canvas.height / rect.height / zoom;
+      const canvasX = (e.clientX - rect.left) * scaleX;
+      const canvasY = (e.clientY - rect.top) * scaleY;
+      
+      setDraggingNode(node.id);
+      setDragOffset({ x: canvasX - node.x, y: canvasY - node.y });
+      setSelectedNodeId(node.id);
+      
+      // Find matching entity
+      const entity = entities.find(ent => ent.name === node.label);
+      if (entity) setSelectedEntity(entity);
+    }
+  }, [getNodeAtPosition, zoom]);
+
+  const handleMouseMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!draggingNode) return;
+    
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width / zoom;
+    const scaleY = canvas.height / rect.height / zoom;
+    const canvasX = (e.clientX - rect.left) * scaleX;
+    const canvasY = (e.clientY - rect.top) * scaleY;
+    
+    setNodes(prev => prev.map(node => 
+      node.id === draggingNode 
+        ? { ...node, x: canvasX - dragOffset.x, y: canvasY - dragOffset.y }
+        : node
+    ));
+  }, [draggingNode, dragOffset, zoom]);
+
+  const handleMouseUp = useCallback(() => {
+    setDraggingNode(null);
+  }, []);
+
+  const handleClick = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (draggingNode) return; // Don't select if we were dragging
+    
+    const node = getNodeAtPosition(e.clientX, e.clientY);
+    if (node) {
+      setSelectedNodeId(node.id);
+      const entity = entities.find(ent => ent.name === node.label);
+      if (entity) setSelectedEntity(entity);
+    } else {
+      setSelectedNodeId(null);
+    }
+  }, [getNodeAtPosition, draggingNode]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -48,8 +138,8 @@ export default function RelationshipGraph() {
 
     // Draw edges
     graphEdges.forEach((edge) => {
-      const source = graphNodes.find((n) => n.id === edge.source);
-      const target = graphNodes.find((n) => n.id === edge.target);
+      const source = nodes.find((n) => n.id === edge.source);
+      const target = nodes.find((n) => n.id === edge.target);
       if (!source || !target) return;
       if (edge.weight < relationshipStrength[0]) return;
 
@@ -70,24 +160,27 @@ export default function RelationshipGraph() {
     });
 
     // Draw nodes
-    graphNodes.forEach((node) => {
+    nodes.forEach((node) => {
       const color = nodeColors[node.type] || "#0ea5e9";
+      const isSelected = selectedNodeId === node.id;
 
-      // Glow effect - convert hex to rgba for transparency
-      const hexToRgba = (hex: string, alpha: number) => {
-        const r = parseInt(hex.slice(1, 3), 16);
-        const g = parseInt(hex.slice(3, 5), 16);
-        const b = parseInt(hex.slice(5, 7), 16);
-        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-      };
-
-      const gradient = ctx.createRadialGradient(node.x, node.y, 0, node.x, node.y, 40);
-      gradient.addColorStop(0, hexToRgba(color, 0.3));
+      // Glow effect
+      const gradient = ctx.createRadialGradient(node.x, node.y, 0, node.x, node.y, isSelected ? 50 : 40);
+      gradient.addColorStop(0, hexToRgba(color, isSelected ? 0.5 : 0.3));
       gradient.addColorStop(1, "transparent");
       ctx.fillStyle = gradient;
       ctx.beginPath();
-      ctx.arc(node.x, node.y, 40, 0, Math.PI * 2);
+      ctx.arc(node.x, node.y, isSelected ? 50 : 40, 0, Math.PI * 2);
       ctx.fill();
+
+      // Selection ring
+      if (isSelected) {
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, 26, 0, Math.PI * 2);
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
 
       // Node circle
       ctx.beginPath();
@@ -96,7 +189,7 @@ export default function RelationshipGraph() {
       ctx.fill();
 
       // Node label
-      ctx.font = "12px Inter, sans-serif";
+      ctx.font = isSelected ? "bold 12px Inter, sans-serif" : "12px Inter, sans-serif";
       ctx.fillStyle = "#e5e7eb";
       ctx.textAlign = "center";
       ctx.fillText(node.label, node.x, node.y + 35);
@@ -106,7 +199,7 @@ export default function RelationshipGraph() {
       ctx.fillStyle = "#0a0f1a";
       ctx.fillText(node.type, node.x, node.y + 4);
     });
-  }, [zoom, relationshipStrength]);
+  }, [zoom, relationshipStrength, nodes, selectedNodeId]);
 
   return (
     <div className="flex flex-col h-full">
@@ -182,8 +275,13 @@ export default function RelationshipGraph() {
         <div className="flex-1 relative">
           <canvas
             ref={canvasRef}
-            className="w-full h-full cursor-move"
-            style={{ background: "#0a0f1a" }}
+            className="w-full h-full"
+            style={{ background: "#0a0f1a", cursor: draggingNode ? 'grabbing' : 'grab' }}
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseUp}
+            onClick={handleClick}
           />
 
           {/* Zoom Controls */}
