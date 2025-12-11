@@ -1,6 +1,5 @@
 import { TopBar } from "@/components/layout/TopBar";
 import { SectionHeader } from "@/components/common/SectionHeader";
-import { SeverityBadge } from "@/components/common/SeverityBadge";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -16,11 +15,12 @@ import { graphNodes, graphEdges, entities } from "@/data/mockData";
 import { useState, useRef, useEffect } from "react";
 import { ZoomIn, ZoomOut, Maximize2, TrendingUp, TrendingDown, Minus } from "lucide-react";
 
+// Actual color values for canvas (CSS variables don't work in canvas)
 const nodeColors: Record<string, string> = {
-  ORG: "hsl(var(--chart-1))",
-  PERSON: "hsl(var(--chart-2))",
-  GPE: "hsl(var(--chart-3))",
-  EVENT: "hsl(var(--chart-4))",
+  ORG: "#0ea5e9",      // chart-1 - cyan
+  PERSON: "#a855f7",   // chart-2 - purple
+  GPE: "#22c55e",      // chart-3 - green
+  EVENT: "#f59e0b",    // chart-4 - amber
 };
 
 export default function RelationshipGraph() {
@@ -42,8 +42,8 @@ export default function RelationshipGraph() {
     canvas.height = rect.height * dpr;
     ctx.scale(dpr * zoom, dpr * zoom);
 
-    // Clear canvas
-    ctx.fillStyle = "hsl(222, 47%, 6%)";
+    // Clear canvas with dark background
+    ctx.fillStyle = "#0a0f1a";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     // Draw edges
@@ -63,19 +63,26 @@ export default function RelationshipGraph() {
       // Edge label
       const midX = (source.x + target.x) / 2;
       const midY = (source.y + target.y) / 2;
-      ctx.font = "10px Inter";
-      ctx.fillStyle = "hsl(215, 20%, 55%)";
+      ctx.font = "10px Inter, sans-serif";
+      ctx.fillStyle = "#6b7280";
       ctx.textAlign = "center";
       ctx.fillText(edge.label, midX, midY - 5);
     });
 
     // Draw nodes
     graphNodes.forEach((node) => {
-      const color = nodeColors[node.type] || "hsl(var(--primary))";
+      const color = nodeColors[node.type] || "#0ea5e9";
 
-      // Glow effect
+      // Glow effect - convert hex to rgba for transparency
+      const hexToRgba = (hex: string, alpha: number) => {
+        const r = parseInt(hex.slice(1, 3), 16);
+        const g = parseInt(hex.slice(3, 5), 16);
+        const b = parseInt(hex.slice(5, 7), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      };
+
       const gradient = ctx.createRadialGradient(node.x, node.y, 0, node.x, node.y, 40);
-      gradient.addColorStop(0, color.replace(")", ", 0.3)").replace("hsl", "hsla"));
+      gradient.addColorStop(0, hexToRgba(color, 0.3));
       gradient.addColorStop(1, "transparent");
       ctx.fillStyle = gradient;
       ctx.beginPath();
@@ -89,14 +96,14 @@ export default function RelationshipGraph() {
       ctx.fill();
 
       // Node label
-      ctx.font = "12px Inter";
-      ctx.fillStyle = "hsl(210, 40%, 96%)";
+      ctx.font = "12px Inter, sans-serif";
+      ctx.fillStyle = "#e5e7eb";
       ctx.textAlign = "center";
       ctx.fillText(node.label, node.x, node.y + 35);
 
       // Type badge
-      ctx.font = "9px Inter";
-      ctx.fillStyle = "hsl(222, 47%, 6%)";
+      ctx.font = "9px Inter, sans-serif";
+      ctx.fillStyle = "#0a0f1a";
       ctx.fillText(node.type, node.x, node.y + 4);
     });
   }, [zoom, relationshipStrength]);
@@ -176,7 +183,7 @@ export default function RelationshipGraph() {
           <canvas
             ref={canvasRef}
             className="w-full h-full cursor-move"
-            style={{ background: "hsl(222, 47%, 6%)" }}
+            style={{ background: "#0a0f1a" }}
           />
 
           {/* Zoom Controls */}
